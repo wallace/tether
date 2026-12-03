@@ -299,6 +299,7 @@ namespace tether::bluetooth {
         constexpr const char* OBEX_NAME = "org.bluez.obex";
         constexpr const char* OBEX_ROOT = "/org/bluez/obex";
         constexpr const char* OBEX_CLIENT = "org.bluez.obex.Client1";
+        constexpr const char* OBEX_SESSION = "org.bluez.obex.Session1";
 
         constexpr int CONNECT_TIMEOUT_MS = 30000;
         // BlueZ keeps working on a connect long after a caller gives up, and every
@@ -671,6 +672,73 @@ namespace tether::bluetooth {
                 if (reply)
                     g_variant_unref(reply);
                 g_clear_error(&error);
+            }
+
+            int remove_stale_sessions(const std::string& target) override {
+                const char* uuid = target == "map" ? UUID_MAP_MAS : target == "pbap" ? UUID_PBAP_PSE : nullptr;
+                std::string err;
+                if (!uuid || !ensure_connection(err))
+                    return 0;
+
+                GError* error = nullptr;
+                GVariant* reply = g_dbus_connection_call_sync(conn_,
+                                                              OBEX_NAME,
+                                                              "/",
+                                                              "org.freedesktop.DBus.ObjectManager",
+                                                              "GetManagedObjects",
+                                                              nullptr,
+                                                              G_VARIANT_TYPE("(a{oa{sa{sv}}})"),
+                                                              G_DBUS_CALL_FLAGS_NONE,
+                                                              5000,
+                                                              nullptr,
+                                                              &error);
+                if (!reply) {
+                    g_clear_error(&error);
+                    return 0;
+                }
+
+                std::vector<std::string> stale;
+                GVariant* objects = g_variant_get_child_value(reply, 0);
+                GVariantIter iter;
+                g_variant_iter_init(&iter, objects);
+                const gchar* path = nullptr;
+                GVariant* ifaces = nullptr;
+                while (g_variant_iter_next(&iter, "{&o@a{sa{sv}}}", &path, &ifaces)) {
+                    GVariant* props = g_variant_lookup_value(ifaces, OBEX_SESSION, G_VARIANT_TYPE("a{sv}"));
+                    if (props) {
+                        const gchar* destination = nullptr;
+                        const gchar* session_target = nullptr;
+                        if (g_variant_lookup(props, "Destination", "&s", &destination) &&
+                            g_variant_lookup(props, "Target", "&s", &session_target) &&
+                            normalize_address(destination) == address_ && g_ascii_strcasecmp(session_target, uuid) == 0)
+                            stale.emplace_back(path);
+                        g_variant_unref(props);
+                    }
+                    g_variant_unref(ifaces);
+                }
+                g_variant_unref(objects);
+                g_variant_unref(reply);
+
+                int removed = 0;
+                for (const std::string& session : stale) {
+                    GVariant* done = g_dbus_connection_call_sync(conn_,
+                                                                 OBEX_NAME,
+                                                                 OBEX_ROOT,
+                                                                 OBEX_CLIENT,
+                                                                 "RemoveSession",
+                                                                 g_variant_new("(o)", session.c_str()),
+                                                                 nullptr,
+                                                                 G_DBUS_CALL_FLAGS_NONE,
+                                                                 5000,
+                                                                 nullptr,
+                                                                 &error);
+                    if (done) {
+                        g_variant_unref(done);
+                        ++removed;
+                    }
+                    g_clear_error(&error);
+                }
+                return removed;
             }
 
         private:

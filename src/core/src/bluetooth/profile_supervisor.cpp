@@ -204,6 +204,17 @@ namespace tether::bluetooth {
             }
             error = classify_obex_error(err);
         }
+
+        if (error == ObexError::Busy && ops_.remove_stale_sessions(target) > 0) {
+            debug::log(INFO, "bluetooth: dropped an orphaned {} session; retrying", target);
+            path = ops_.create_session(target, err);
+            if (!path.empty()) {
+                error = ObexError::None;
+                retried = false;
+                return true;
+            }
+            error = classify_obex_error(err);
+        }
         return false;
     }
 
