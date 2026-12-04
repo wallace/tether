@@ -164,6 +164,12 @@ namespace tether::bluetooth {
         g_correlator.expire(now);
     }
 
+    std::string group_title(const std::string& thread_key) {
+        std::lock_guard<std::mutex> lock(g_group_mutex);
+        auto found = g_group_info.find(thread_key);
+        return group_display_name(thread_key, found == g_group_info.end() ? nullptr : &found->second);
+    }
+
     ReplyEligibility group_reply_status(const std::string& thread_key, std::string& reason) {
         GroupInfo info;
         GroupRoster rosters;
