@@ -134,6 +134,10 @@ namespace tether::bluetooth {
     // Why a group thread can or cannot be replied to, for the UI to show.
     ReplyEligibility group_reply_status(const std::string& thread_key, std::string& reason);
 
+    // The title to show for a group thread (see group_display_name). Takes the
+    // group lock, so never call it while holding the message store lock.
+    std::string group_title(const std::string& thread_key);
+
     // Closes the message journal and drops the in-memory history.
     void discard_retained_messages();
 

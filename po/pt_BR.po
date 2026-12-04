@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: tether\n"
 "Report-Msgid-Bugs-To: zack@bartel.com\n"
-"POT-Creation-Date: 2026-12-02 14:40+0800\n"
+"POT-Creation-Date: 2026-12-04 16:48+0000\n"
 "PO-Revision-Date: 2026-08-23\n"
 "Last-Translator: Tether project\n"
 "Language-Team: Brazilian Portuguese\n"
@@ -2933,6 +2933,17 @@ msgid_plural "{} unread messages"
 msgstr[0] "{} mensagem não lida"
 msgstr[1] "{} mensagens não lidas"
 
+#. TRANSLATORS: The user, as the author of a reaction.
+#: src/gtk/messages_view.cpp
+msgid "You"
+msgstr "Você"
+
+#. TRANSLATORS: Read aloud for a reaction under a message, {} is the emoji and who reacted.
+#: src/gtk/messages_view.cpp
+#, c++-format
+msgid "Reaction: {}"
+msgstr "Reação: {}"
+
 #. TRANSLATORS: Read aloud before a message you sent, {} is the message.
 #: src/gtk/messages_view.cpp
 #, c++-format
@@ -3092,7 +3103,8 @@ msgstr "Pop-ups silenciados"
 
 #: src/gtk/settings_view.cpp
 msgid "Could not update autostart settings."
-msgstr "Não foi possível atualizar as configurações de inicialização automática."
+msgstr ""
+"Não foi possível atualizar as configurações de inicialização automática."
 
 #: src/gtk/settings_view.cpp src/tui/settings.cpp
 msgid ""

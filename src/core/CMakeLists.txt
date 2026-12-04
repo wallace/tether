@@ -42,6 +42,7 @@ add_library(tether STATIC
     src/bluetooth/ancs/sequencer.cpp
     src/bluetooth/ancs/client.cpp
     src/bluetooth/groups.cpp
+    src/bluetooth/tapbacks.cpp
     src/bluetooth/telephony.cpp
     src/bluetooth/telephony_pipewire.cpp
     src/bluetooth/airpods.cpp
