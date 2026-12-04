@@ -32,7 +32,9 @@ namespace tether::bluetooth {
     // An unnamed group's subtitle is like "To you & Alice", with further
     // names separated by commas or ampersands. Anything else is treated as a
     // group name. Returns false when the notification describes a one-to-one
-    // conversation, which has no subtitle of either.
+    // conversation, which has no subtitle of either. An inline reply's
+    // "Replied to Bob – <conversation>" is read as the conversation after the
+    // dash; a reply with no dash is one-to-one.
     bool parse_group_notification(const std::string& title, const std::string& subtitle, GroupInfo& out);
 
     // The local thread key for a group.
@@ -59,7 +61,10 @@ namespace tether::bluetooth {
         void expire(int64_t now);
         void clear();
 
-        Correlation correlate(const std::string& body, int64_t now, GroupInfo& out) const;
+        // sender is the MAP message's sender name or address, used to tell
+        // apart notifications that carry the same text.
+        Correlation
+            correlate(const std::string& body, int64_t now, GroupInfo& out, const std::string& sender = {}) const;
 
         size_t size() const { return recent_.size(); }
 
