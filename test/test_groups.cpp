@@ -59,6 +59,31 @@ TEST(Groups, TreatsAOneToOneNotificationAsNotAGroup) {
     EXPECT_FALSE(parse_group_notification("Alice", "To you", info)) << "only the user means no other members";
 }
 
+TEST(Groups, ReadsTheConversationOutOfAReplySubtitle) {
+    GroupInfo plain;
+    GroupInfo reply;
+    ASSERT_TRUE(parse_group_notification("Alice", "Weekend Trip", plain));
+    ASSERT_TRUE(parse_group_notification("Alice", "Replied to Bob \xE2\x80\x93 Weekend Trip", reply));
+    EXPECT_EQ(group_thread_key(reply), group_thread_key(plain));
+
+    GroupInfo unnamed;
+    ASSERT_TRUE(parse_group_notification("Alice", "Replied to +1 (555) 000-0002 \xE2\x80\x93 To you & Bob", unnamed));
+    EXPECT_EQ(group_thread_key(unnamed), "group:members:bob");
+}
+
+TEST(Groups, AReplyWithNoConversationIsOneToOne) {
+    GroupInfo info;
+    EXPECT_FALSE(parse_group_notification("Alice", "Replied to you", info));
+}
+
+TEST(Groups, IgnoresUnicodeIsolatesInASubtitle) {
+    GroupInfo plain;
+    GroupInfo isolated;
+    ASSERT_TRUE(parse_group_notification("Alice", "Weekend Trip", plain));
+    ASSERT_TRUE(parse_group_notification("Alice", "\xE2\x81\xA8Weekend Trip\xE2\x81\xA9", isolated));
+    EXPECT_EQ(group_thread_key(isolated), group_thread_key(plain));
+}
+
 // iOS supplies a name but no conversation identifier, so two groups sharing a
 // name collapse into one local thread. That is a documented limitation, and the
 // key has to make it visible rather than pretend otherwise.
@@ -124,6 +149,55 @@ TEST(Groups, RefusesAmbiguousRepeatedBodies) {
 
     GroupInfo info;
     EXPECT_EQ(correlator.correlate("ok", 102, info), Correlation::Ambiguous);
+}
+
+TEST(Groups, MatchesRepeatedBodiesThatAgreeOnTheGroup) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "Attachment: 1 Photo", 100));
+    correlator.observe(notification("Bob", "Weekend Trip", "Attachment: 1 Photo", 101));
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("Attachment: 1 Photo", 102, info, "Bob"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+    EXPECT_EQ(info.sender, "Bob") << "the label comes from the sender's own notification";
+}
+
+TEST(Groups, SenderSettlesRepeatedBodiesFromDifferentGroups) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "To you & Bob", "ok", 100));
+    correlator.observe(notification("Carol", "Weekend Trip", "ok", 101));
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("ok", 102, info, "Carol"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+}
+
+TEST(Groups, SenderMatchesAFormattedPhoneNumber) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("+1 (555) 000-0009", "Weekend Trip", "ok", 100));
+    correlator.observe(notification("Alice", "To you & Bob", "ok", 101));
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("ok", 102, info, "+15550000009"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+}
+
+TEST(Groups, StaysAmbiguousWhenOneSenderPostedTheSameTextToTwoGroups) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "To you & Bob", "ok", 100));
+    correlator.observe(notification("Alice", "Weekend Trip", "ok", 101));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("ok", 102, info, "Alice"), Correlation::Ambiguous);
+}
+
+TEST(Groups, RepeatedOneToOneBodiesAreNoMatch) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "", "ok", 100));
+    correlator.observe(notification("Bob", "", "ok", 101));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("ok", 102, info, "Bob"), Correlation::NoMatch);
 }
 
 TEST(Groups, ReportsNoMatchForAnUnrelatedMessage) {

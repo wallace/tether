@@ -59,7 +59,8 @@ namespace tether::bluetooth {
         void expire(int64_t now);
         void clear();
 
-        Correlation correlate(const std::string& body, int64_t now, GroupInfo& out) const;
+        Correlation
+            correlate(const std::string& body, int64_t now, GroupInfo& out, const std::string& sender = {}) const;
 
         size_t size() const { return recent_.size(); }
 

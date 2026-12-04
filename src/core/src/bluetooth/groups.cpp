@@ -46,6 +46,47 @@ namespace tether::bluetooth {
             return out;
         }
 
+        const std::string REPLY_SEPARATOR = " \xE2\x80\x93 ";
+
+        std::string strip_isolates(const std::string& text) {
+            std::string out;
+            out.reserve(text.size());
+            for (size_t i = 0; i < text.size(); ++i) {
+                if (i + 2 < text.size() && static_cast<unsigned char>(text[i]) == 0xE2 &&
+                    static_cast<unsigned char>(text[i + 1]) == 0x81 &&
+                    static_cast<unsigned char>(text[i + 2]) >= 0xA6 &&
+                    static_cast<unsigned char>(text[i + 2]) <= 0xA9) {
+                    i += 2;
+                    continue;
+                }
+                out += text[i];
+            }
+            return out;
+        }
+
+        std::string digits(const std::string& text) {
+            std::string out;
+            for (char c : text)
+                if (std::isdigit(static_cast<unsigned char>(c)))
+                    out += c;
+            return out;
+        }
+
+        bool same_sender(const std::string& title, const std::string& sender) {
+            if (sender.empty())
+                return false;
+            const std::string a = normalize_name(strip_isolates(title));
+            const std::string b = normalize_name(strip_isolates(sender));
+            if (!a.empty() && a == b)
+                return true;
+            const std::string da = digits(title);
+            const std::string db = digits(sender);
+            if (da.size() < 7 || db.size() < 7)
+                return false;
+            return da.size() >= db.size() ? da.compare(da.size() - db.size(), db.size(), db) == 0
+                                          : db.compare(db.size() - da.size(), da.size(), da) == 0;
+        }
+
         // Splits "you, Alice & Bob" on commas and ampersands.
         std::vector<std::string> split_participants(const std::string& text) {
             std::vector<std::string> parts;
@@ -75,7 +116,15 @@ namespace tether::bluetooth {
     } // namespace
 
     bool parse_group_notification(const std::string& title, const std::string& subtitle, GroupInfo& out) {
-        const std::string clean_subtitle = trim(subtitle);
+        std::string clean_subtitle = strip_isolates(trim(subtitle));
+
+        if (lower(clean_subtitle).rfind("replied to ", 0) == 0) {
+            const size_t dash = clean_subtitle.find(REPLY_SEPARATOR);
+            if (dash == std::string::npos)
+                return false;
+            clean_subtitle = trim(clean_subtitle.substr(dash + REPLY_SEPARATOR.size()));
+        }
+
         if (clean_subtitle.empty())
             return false;
 
@@ -129,9 +178,11 @@ namespace tether::bluetooth {
 
     void GroupCorrelator::clear() { recent_.clear(); }
 
-    Correlation GroupCorrelator::correlate(const std::string& body, int64_t now, GroupInfo& out) const {
-        const MessageNotification* match = nullptr;
-        size_t matches = 0;
+    Correlation GroupCorrelator::correlate(const std::string& body,
+                                           int64_t now,
+                                           GroupInfo& out,
+                                           const std::string& sender) const {
+        std::vector<const MessageNotification*> matches;
 
         for (const auto& candidate : recent_) {
             if (now - candidate.received > GROUP_CORRELATION_WINDOW_SECONDS)
@@ -142,20 +193,44 @@ namespace tether::bluetooth {
             // matches the notification as a prefix rather than exactly.
             if (body.rfind(candidate.body, 0) != 0)
                 continue;
-
-            ++matches;
-            match = &candidate;
+            matches.push_back(&candidate);
         }
 
-        if (matches == 0)
+        if (matches.empty())
             return Correlation::NoMatch;
 
-        // two notifications with same text cannot be told apart
-        if (matches > 1)
-            return Correlation::Ambiguous;
+        auto settle = [&](const std::vector<const MessageNotification*>& set, GroupInfo& info) -> bool {
+            std::string key;
+            const MessageNotification* chosen = nullptr;
+            for (size_t i = 0; i < set.size(); ++i) {
+                GroupInfo parsed;
+                const std::string k =
+                    parse_group_notification(set[i]->sender, set[i]->subtitle, parsed) ? group_thread_key(parsed) : "";
+                if (i == 0)
+                    key = k;
+                else if (k != key)
+                    return false;
+                if (!chosen || (!same_sender(chosen->sender, sender) && same_sender(set[i]->sender, sender)))
+                    chosen = set[i];
+            }
+            info = GroupInfo{};
+            if (!key.empty())
+                parse_group_notification(chosen->sender, chosen->subtitle, info);
+            return true;
+        };
 
         GroupInfo info;
-        if (!parse_group_notification(match->sender, match->subtitle, info))
+        bool settled = settle(matches, info);
+        if (!settled) {
+            std::vector<const MessageNotification*> from_sender;
+            for (const auto* candidate : matches)
+                if (same_sender(candidate->sender, sender))
+                    from_sender.push_back(candidate);
+            if (from_sender.empty() || !settle(from_sender, info))
+                return Correlation::Ambiguous;
+        }
+
+        if (!info.is_group)
             return Correlation::NoMatch;
         out = info;
         return Correlation::Matched;
