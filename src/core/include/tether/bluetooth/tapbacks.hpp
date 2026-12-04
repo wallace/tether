@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+#include "tether/bluetooth/messages.hpp"
+
 namespace tether::bluetooth {
 
     // A reaction ("tapback") as it arrives over MAP: plain text such as
@@ -17,9 +19,19 @@ namespace tether::bluetooth {
         bool attachment = false;
     };
 
-    // Parses an English iOS reaction. False for anything else, including the
-    // "Removed a heart from …" forms, which stay ordinary messages.
+    // Parses an English iOS reaction, either verb first (Loved “…”) or after
+    // the sender's name (Kelly reacted ❤️ to “…”, Callie liked “…”). False for
+    // anything else, including the "Removed a heart from …" forms, which stay
+    // ordinary messages.
     bool parse_tapback(const std::string& body, Tapback& out);
+
+    // Whether `body` is the message a reaction quoted as `quoted`: equal once
+    // trimmed, or starting with a quote iOS shortened with "…".
+    bool tapback_quotes(const std::string& quoted, const std::string& body);
+
+    // The one thread holding a non-reaction message with the quoted text, or
+    // empty when no thread does or more than one does.
+    std::string thread_of_quote(const MessageStore& store, const std::string& quoted);
 
     // For each body, the index of the earlier message it reacts to, or -1 when
     // it is not a reaction or the message it names is not among `bodies`.

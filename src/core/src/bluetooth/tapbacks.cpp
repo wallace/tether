@@ -1,5 +1,6 @@
 #include "tether/bluetooth/tapbacks.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace tether::bluetooth {
@@ -79,35 +80,79 @@ namespace tether::bluetooth {
 
     } // namespace
 
-    bool parse_tapback(const std::string& body, Tapback& out) {
-        const std::string text = trim(body);
+    namespace {
 
-        for (const auto& verb : VERBS) {
-            if (!starts_with(text, verb.prefix))
-                continue;
-            Tapback parsed;
-            parsed.emoji = verb.emoji;
-            if (!parse_object(text.substr(std::char_traits<char>::length(verb.prefix)), parsed))
-                return false;
-            out = std::move(parsed);
-            return true;
-        }
+        // "Loved “…”" or "Reacted 🎉 to “…”". Some senders' reactions arrive
+        // after their name instead, with the verb in lower case.
+        bool parse_phrase(const std::string& text, bool capitalized, Tapback& out) {
+            for (const auto& verb : VERBS) {
+                std::string prefix = verb.prefix;
+                if (!capitalized)
+                    prefix[0] = static_cast<char>(prefix[0] - 'A' + 'a');
+                if (!starts_with(text, prefix))
+                    continue;
+                Tapback parsed;
+                parsed.emoji = verb.emoji;
+                if (!parse_object(text.substr(prefix.size()), parsed))
+                    return false;
+                out = std::move(parsed);
+                return true;
+            }
 
-        // Reacted 🎉 to “…”
-        static const std::string REACTED = "Reacted ";
-        static const std::string TO = " to ";
-        if (starts_with(text, REACTED)) {
-            const size_t to = text.find(TO, REACTED.size());
-            if (to == std::string::npos || to == REACTED.size())
+            const std::string reacted = capitalized ? "Reacted " : "reacted ";
+            static const std::string TO = " to ";
+            if (!starts_with(text, reacted))
+                return false;
+            const size_t to = text.find(TO, reacted.size());
+            if (to == std::string::npos || to == reacted.size())
                 return false;
             Tapback parsed;
-            parsed.emoji = text.substr(REACTED.size(), to - REACTED.size());
+            parsed.emoji = text.substr(reacted.size(), to - reacted.size());
             if (!parse_object(text.substr(to + TO.size()), parsed))
                 return false;
             out = std::move(parsed);
             return true;
         }
+
+        // Longest name accepted before a lower-case verb, in bytes.
+        constexpr size_t MAX_NAME_LENGTH = 64;
+
+    } // namespace
+
+    bool parse_tapback(const std::string& body, Tapback& out) {
+        const std::string text = trim(body);
+        if (parse_phrase(text, true, out))
+            return true;
+
+        // "Kelly reacted ❤️ to “…”", "Callie liked “…”": a name, then the verb.
+        const size_t limit = std::min({text.size(), MAX_NAME_LENGTH, text.find(OPEN_QUOTE), text.find('\n')});
+        for (size_t space = text.find(' '); space != std::string::npos && space < limit;
+             space = text.find(' ', space + 1)) {
+            if (parse_phrase(text.substr(space + 1), false, out))
+                return true;
+        }
         return false;
+    }
+
+    bool tapback_quotes(const std::string& quoted, const std::string& body) { return quotes(quoted, body); }
+
+    std::string thread_of_quote(const MessageStore& store, const std::string& quoted) {
+        if (trim(quoted).empty())
+            return {};
+        std::string found;
+        for (const Thread& thread : store.threads()) {
+            for (const Message& message : store.messages(thread.key)) {
+                Tapback ignored;
+                if (!quotes(quoted, message.body) || parse_tapback(message.body, ignored))
+                    continue;
+                // The same text in two conversations says nothing about which one.
+                if (!found.empty() && found != thread.key)
+                    return {};
+                found = thread.key;
+                break;
+            }
+        }
+        return found;
     }
 
     std::vector<int> tapback_targets(const std::vector<std::string>& bodies) {

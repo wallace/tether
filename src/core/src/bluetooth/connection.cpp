@@ -11,6 +11,7 @@
 #include "tether/bluetooth/pairing.hpp"
 #include "tether/bluetooth/pbap_session.hpp"
 #include "tether/bluetooth/removed_threads.hpp"
+#include "tether/bluetooth/tapbacks.hpp"
 #include "tether/log.hpp"
 #include "tether/net.hpp"
 #include "tether/secret_store.hpp"
@@ -1081,9 +1082,11 @@ namespace tether::bluetooth {
                 if (g_group_replies_enabled) {
                     GroupInfo info;
                     std::lock_guard<std::mutex> group_lock(g_group_mutex);
+                    bool filed = false;
                     if (g_correlator.correlate(message.body, now, info) == Correlation::Matched) {
                         const std::string key = group_thread_key(info);
                         if (!key.empty()) {
+                            filed = true;
 
                             const bool stale = !message.outgoing && roster_contradicted(key, message.thread_key);
 
@@ -1095,6 +1098,17 @@ namespace tether::bluetooth {
                             g_group_info[key] = info;
                             g_group_info[key].route_invalidated = was_stale || stale;
                         }
+                    }
+
+                    // With no notification to go on, for example a backlog pulled
+                    // after the phone was out of range, a reaction still names its
+                    // conversation by quoting a message in it. Only a quote found in
+                    // exactly one thread, and that thread a group, is trusted.
+                    Tapback tapback;
+                    if (!filed && !message.outgoing && parse_tapback(message.body, tapback)) {
+                        const std::string key = thread_of_quote(g_messages, tapback.quoted);
+                        if (key.rfind("group:", 0) == 0)
+                            message.thread_key = key;
                     }
                 }
                 if (g_messages.add(message))

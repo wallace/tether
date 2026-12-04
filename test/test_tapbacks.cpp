@@ -89,3 +89,57 @@ TEST(Tapbacks, NeverTargetsAnotherReaction) {
     const std::vector<std::string> bodies{"Loved “x”", "Liked “Loved “x””"};
     EXPECT_EQ(tapback_targets(bodies), (std::vector<int>{-1, -1}));
 }
+
+TEST(Tapbacks, ParsesAReactionThatStartsWithTheSendersName) {
+    Tapback tapback;
+    ASSERT_TRUE(parse_tapback("Kelly reacted \xE2\x9D\xA4\xEF\xB8\x8F to “thanks for sharing”", tapback));
+    EXPECT_EQ(tapback.emoji, "\xE2\x9D\xA4\xEF\xB8\x8F");
+    EXPECT_EQ(tapback.quoted, "thanks for sharing");
+
+    ASSERT_TRUE(parse_tapback("Callie liked “apply to honors ”", tapback));
+    EXPECT_EQ(tapback.emoji, "\xF0\x9F\x91\x8D");
+    EXPECT_EQ(tapback.quoted, "apply to honors ");
+
+    ASSERT_TRUE(parse_tapback("Mary Ann laughed at an image", tapback));
+    EXPECT_TRUE(tapback.attachment);
+}
+
+TEST(Tapbacks, RejectsNameFirstLookalikes) {
+    Tapback tapback;
+    EXPECT_FALSE(parse_tapback("She loved it", tapback));
+    EXPECT_FALSE(parse_tapback("I said “hi” and she liked “that”", tapback)) << "a quote before the verb is not a name";
+    EXPECT_FALSE(parse_tapback("Kelly Loved “x”", tapback)) << "after a name the verb is lower case";
+}
+
+namespace {
+    Message stored(const std::string& handle, const std::string& thread, const std::string& body) {
+        Message message;
+        message.handle = handle;
+        message.thread_key = thread;
+        message.body = body;
+        message.timestamp = 1000;
+        return message;
+    }
+} // namespace
+
+TEST(Tapbacks, FindsTheOneThreadHoldingAQuote) {
+    MessageStore store;
+    store.add(stored("1", "group:name:trip", "Great pic! And I love your stories"));
+    store.add(stored("2", "tel:+15550000001", "see you soon"));
+    EXPECT_EQ(thread_of_quote(store, "Great pic! And I love your stories"), "group:name:trip");
+    EXPECT_EQ(thread_of_quote(store, "Great pic!…"), "group:name:trip");
+    EXPECT_EQ(thread_of_quote(store, "not stored anywhere"), "");
+}
+
+TEST(Tapbacks, GivesNoThreadWhenAQuoteIsInTwo) {
+    MessageStore store;
+    store.add(stored("1", "group:name:trip", "ok"));
+    store.add(stored("2", "tel:+15550000001", "ok"));
+    EXPECT_EQ(thread_of_quote(store, "ok"), "");
+}
+
+TEST(Tapbacks, IgnoresReactionsWhenFindingAQuote) {
+    MessageStore store;
+    store.add(stored("1", "tel:+15550000001", "Loved “ok”"));
+    EXPECT_EQ(thread_of_quote(store, "Loved “ok”"), "");
+}
