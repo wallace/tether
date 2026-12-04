@@ -14,6 +14,7 @@ add_executable(tether_test
     test_ancs_sequencer.cpp
     test_ancs_notifications.cpp
     test_groups.cpp
+    test_tapbacks.cpp
     test_bt_diagnostics.cpp
     test_telephony.cpp
     test_vcard.cpp

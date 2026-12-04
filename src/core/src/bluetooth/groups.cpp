@@ -120,6 +120,67 @@ namespace tether::bluetooth {
         return key;
     }
 
+    namespace {
+
+        // "kelly’s-b-day-crew" back to "Kelly’s B Day Crew": a readable stand-in
+        // for the real name until a notification supplies it again.
+        std::string unslug(const std::string& slug) {
+            std::string out;
+            bool word_start = true;
+            for (char c : slug) {
+                if (c == '-') {
+                    out += ' ';
+                    word_start = true;
+                    continue;
+                }
+                out += word_start ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+                word_start = false;
+            }
+            return out;
+        }
+
+        std::string join_names(const std::vector<std::string>& names) {
+            std::string out;
+            for (size_t i = 0; i < names.size(); ++i) {
+                if (i)
+                    out += ", ";
+                out += names[i];
+            }
+            return out;
+        }
+
+    } // namespace
+
+    std::string group_display_name(const std::string& thread_key, const GroupInfo* info) {
+        if (info && info->is_group) {
+            if (info->named && !trim(info->name).empty())
+                return trim(info->name);
+            if (!info->named && !info->participants.empty())
+                return join_names(info->participants);
+        }
+
+        static const std::string NAMED = "group:name:";
+        static const std::string MEMBERS = "group:members:";
+        if (thread_key.rfind(NAMED, 0) == 0)
+            return unslug(thread_key.substr(NAMED.size()));
+        if (thread_key.rfind(MEMBERS, 0) == 0) {
+            std::vector<std::string> names;
+            std::string current;
+            for (char c : thread_key.substr(MEMBERS.size())) {
+                if (c == '+') {
+                    names.push_back(unslug(current));
+                    current.clear();
+                    continue;
+                }
+                current += c;
+            }
+            if (!current.empty())
+                names.push_back(unslug(current));
+            return join_names(names);
+        }
+        return {};
+    }
+
     void GroupCorrelator::observe(const MessageNotification& notification) { recent_.push_back(notification); }
 
     void GroupCorrelator::expire(int64_t now) {
