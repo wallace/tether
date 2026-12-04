@@ -38,6 +38,8 @@ namespace tether::bluetooth {
     // The local thread key for a group.
     std::string group_thread_key(const GroupInfo& info);
 
+    std::string group_display_name(const std::string& thread_key, const GroupInfo* info);
+
     // One observed Apple Messages notification
     struct MessageNotification {
         std::string sender;

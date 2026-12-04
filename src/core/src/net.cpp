@@ -978,6 +978,8 @@ namespace tether {
                     entry["reply_reason"] = reason;
                 continue;
             }
+            if (std::string title = bluetooth::group_title(entry.value("thread", "")); !title.empty())
+                entry["name"] = title;
             std::string reason;
             const auto eligibility = bluetooth::group_reply_status(entry.value("thread", ""), reason);
             entry["repliable"] = eligibility == bluetooth::ReplyEligibility::Allowed;
@@ -1000,10 +1002,19 @@ namespace tether {
             const std::string name = bluetooth::contact_store().name_for(thread_key);
             const auto& removed = bluetooth::removed_threads();
             const auto visible = [&removed](const bluetooth::Message& m) { return !removed.hides(m); };
+            const bool group = thread_key.rfind("group:", 0) == 0;
             for (const auto& message : bluetooth::message_store().messages(thread_key, 200, visible)) {
                 auto entry = bluetooth::to_json(message);
                 if (!name.empty() && !message.outgoing)
                     entry["name"] = name;
+                if (group && !message.outgoing) {
+                    const std::string& address = message.peer_address;
+                    const std::string key = (address.find('@') != std::string::npos ? "email:" : "tel:") + address;
+                    std::string sender = address.empty() ? std::string{} : bluetooth::contact_store().name_for(key);
+                    if (sender.empty())
+                        sender = message.peer_name.empty() ? address : message.peer_name;
+                    entry["sender"] = sender;
+                }
                 messages.push_back(std::move(entry));
             }
         }

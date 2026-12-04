@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: tether\n"
 "Report-Msgid-Bugs-To: zack@bartel.com\n"
-"POT-Creation-Date: 2026-12-07 18:53-0800\n"
+"POT-Creation-Date: 2026-12-09 16:40-0500\n"
 "PO-Revision-Date: 2026-08-23\n"
 "Last-Translator: Tether project\n"
 "Language-Team: Czech\n"
@@ -2941,6 +2941,17 @@ msgstr[0] "{} nepřečtená zpráva"
 msgstr[1] "{} nepřečtené zprávy"
 msgstr[2] "{} nepřečtených zpráv"
 
+#. TRANSLATORS: The user, as the author of a reaction.
+#: src/gtk/messages_view.cpp
+msgid "You"
+msgstr "Vy"
+
+#. TRANSLATORS: Read aloud for a reaction under a message, {} is the emoji and who reacted.
+#: src/gtk/messages_view.cpp
+#, c++-format
+msgid "Reaction: {}"
+msgstr "Reakce: {}"
+
 #. TRANSLATORS: Read aloud before a message you sent, {} is the message.
 #: src/gtk/messages_view.cpp
 #, c++-format
@@ -3649,6 +3660,17 @@ msgstr "iPhone;iOS;SMS;Zprávy;Schránka;Soubory;Oznámení;Hovory;AirPods;"
 #: src/gtk/tether-nautilus.py
 msgid "Send with Tether"
 msgstr "Odeslat přes Tether"
+
+#~ msgid ""
+#~ "With --send-file, send to one connected device (name or fingerprint)."
+#~ msgstr ""
+#~ "S --send-file odeslat na jedno připojené zařízení (název nebo otisk)."
+
+#, c++-format
+#~ msgid "No connected device named {}. Run 'tether status' to see them.\n"
+#~ msgstr ""
+#~ "Žádné připojené zařízení s názvem {}. Spusťte 'tether status' a zobrazte "
+#~ "je.\n"
 
 #~ msgid "Stop popups from this app. Undo in Settings."
 #~ msgstr ""

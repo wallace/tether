@@ -103,6 +103,27 @@ namespace tether::ui {
     color: @theme_selected_fg_color;
 }
 
+.tether-sender {
+    font-size: 85%;
+    font-weight: bold;
+    opacity: 0.7;
+    margin-left: 12px;
+}
+
+.tether-tapbacks {
+    margin-top: -6px;
+    margin-left: 10px;
+    margin-right: 10px;
+}
+
+.tether-tapback {
+    padding: 1px 7px;
+    border-radius: 10px;
+    font-size: 90%;
+    background-color: @theme_bg_color;
+    border: 1px solid alpha(@theme_fg_color, 0.15);
+}
+
 .tether-route-bar {
     border-top: 1px solid alpha(@theme_fg_color, 0.09);
     padding: 5px 12px;

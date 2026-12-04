@@ -17,6 +17,7 @@
 #include <string>
 #include <tether/bluetooth/bmessage.hpp>
 #include <tether/bluetooth/contacts.hpp>
+#include <tether/bluetooth/tapbacks.hpp>
 #include <vector>
 
 namespace tether::ui {
@@ -81,6 +82,9 @@ namespace tether::ui {
             // The last bubble rendered
             int64_t rendered_last_stamp = 0;
             bool rendered_last_outgoing = false;
+            std::string rendered_last_sender;
+
+            std::vector<int> tapback_targets;
 
             guint focus_idle_id = 0;
 
@@ -165,6 +169,7 @@ namespace tether::ui {
             g_messages.rendered.clear();
             g_messages.rendered_last_stamp = 0;
             g_messages.rendered_last_outgoing = false;
+            g_messages.rendered_last_sender.clear();
             if (g_messages.conversation)
                 clear_list_box(g_messages.conversation);
             hide_send_error();
@@ -282,7 +287,54 @@ namespace tether::ui {
             return row;
         }
 
-        GtkWidget* build_message_row(const nlohmann::json& message, bool show_stamp) {
+        bool is_group_thread(const std::string& key) { return key.rfind("group:", 0) == 0; }
+
+        std::string sender_of(const nlohmann::json& message) {
+            if (message.value("outgoing", false))
+                // TRANSLATORS: The user, as the author of a reaction.
+                return _("You");
+            std::string sender = message.value("sender", "");
+            if (sender.empty())
+                sender = message.value("name", "");
+            return sender.empty() ? message.value("address", "") : sender;
+        }
+
+        GtkWidget* build_tapback_row(const std::vector<const nlohmann::json*>& reactions, bool outgoing) {
+            std::vector<std::string> order;
+            std::map<std::string, std::vector<std::string>> by_emoji;
+            for (const auto* reaction : reactions) {
+                tether::bluetooth::Tapback tapback;
+                if (!tether::bluetooth::parse_tapback(reaction->value("body", ""), tapback))
+                    continue;
+                if (!by_emoji.count(tapback.emoji))
+                    order.push_back(tapback.emoji);
+                by_emoji[tapback.emoji].push_back(sender_of(*reaction));
+            }
+
+            GtkWidget* chips = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+            gtk_widget_set_halign(chips, outgoing ? GTK_ALIGN_END : GTK_ALIGN_START);
+            gtk_style_context_add_class(gtk_widget_get_style_context(chips), "tether-tapbacks");
+            for (const auto& emoji : order) {
+                const auto& people = by_emoji[emoji];
+                const std::string text = people.size() > 1 ? emoji + " " + std::to_string(people.size()) : emoji;
+                GtkWidget* chip = gtk_label_new(text.c_str());
+                gtk_style_context_add_class(gtk_widget_get_style_context(chip), "tether-tapback");
+                std::string who;
+                for (size_t i = 0; i < people.size(); ++i)
+                    who += (i ? ", " : "") + people[i];
+                const std::string tip = emoji + " " + who;
+                gtk_widget_set_tooltip_text(chip, tip.c_str());
+                // TRANSLATORS: Read aloud for a reaction under a message, {} is the emoji and who reacted.
+                set_accessible_name(chip, tether::tr_format(_("Reaction: {}"), tip));
+                gtk_box_pack_start(GTK_BOX(chips), chip, FALSE, FALSE, 0);
+            }
+            return chips;
+        }
+
+        GtkWidget* build_message_row(const nlohmann::json& message,
+                                     bool show_stamp,
+                                     const std::string& sender_label = {},
+                                     const std::vector<const nlohmann::json*>& reactions = {}) {
             const bool outgoing = message.value("outgoing", false);
             const std::string body = message.value("body", "");
             const std::string stamp =
@@ -304,6 +356,14 @@ namespace tether::ui {
                 gtk_label_set_xalign(GTK_LABEL(time_label), outgoing ? 1.0 : 0.0);
                 gtk_style_context_add_class(gtk_widget_get_style_context(time_label), "muted");
                 gtk_box_pack_start(GTK_BOX(box), time_label, FALSE, FALSE, 0);
+            }
+
+            if (!sender_label.empty()) {
+                GtkWidget* sender = gtk_label_new(sender_label.c_str());
+                gtk_label_set_xalign(GTK_LABEL(sender), 0.0);
+                gtk_label_set_ellipsize(GTK_LABEL(sender), PANGO_ELLIPSIZE_END);
+                gtk_style_context_add_class(gtk_widget_get_style_context(sender), "tether-sender");
+                gtk_box_pack_start(GTK_BOX(box), sender, FALSE, FALSE, 0);
             }
 
             GtkWidget* bubble = gtk_label_new(nullptr);
@@ -328,6 +388,9 @@ namespace tether::ui {
                                          // TRANSLATORS: Read aloud before a message you received, {} is the message.
                                          : tether::tr_format(_("Received: {}"), body));
             gtk_box_pack_start(GTK_BOX(box), bubble, FALSE, FALSE, 0);
+
+            if (!reactions.empty())
+                gtk_box_pack_start(GTK_BOX(box), build_tapback_row(reactions, outgoing), FALSE, FALSE, 0);
 
             gtk_container_add(GTK_CONTAINER(row), box);
             return row;
@@ -512,22 +575,38 @@ namespace tether::ui {
         }
 
         void append_message_rows(const nlohmann::json& messages, size_t from) {
+            const bool group = is_group_thread(g_messages.selected_thread);
+            const auto& targets = g_messages.tapback_targets;
+            bool first = from == 0;
             for (size_t i = from; i < messages.size(); ++i) {
+                if (i < targets.size() && targets[i] >= 0)
+                    continue;
+
                 const auto& message = messages[i];
                 const int64_t stamp = message.value("timestamp", static_cast<int64_t>(0));
                 const bool outgoing = message.value("outgoing", false);
-                const bool first = from == 0 && i == 0;
+                const std::string sender = group && !outgoing ? sender_of(message) : std::string{};
 
                 if (stamp > 0 && (first || !same_local_day(g_messages.rendered_last_stamp, stamp)))
                     gtk_list_box_insert(GTK_LIST_BOX(g_messages.conversation), build_day_row(stamp), -1);
 
                 const bool grouped = !first && outgoing == g_messages.rendered_last_outgoing &&
+                                     sender == g_messages.rendered_last_sender &&
                                      stamp - g_messages.rendered_last_stamp < GROUP_WINDOW_SECONDS &&
                                      same_local_day(g_messages.rendered_last_stamp, stamp);
 
-                gtk_list_box_insert(GTK_LIST_BOX(g_messages.conversation), build_message_row(message, !grouped), -1);
+                std::vector<const nlohmann::json*> reactions;
+                for (size_t j = i + 1; j < messages.size() && j < targets.size(); ++j)
+                    if (targets[j] == static_cast<int>(i))
+                        reactions.push_back(&messages[j]);
+
+                gtk_list_box_insert(GTK_LIST_BOX(g_messages.conversation),
+                                    build_message_row(message, !grouped, grouped ? std::string{} : sender, reactions),
+                                    -1);
                 g_messages.rendered_last_stamp = stamp;
                 g_messages.rendered_last_outgoing = outgoing;
+                g_messages.rendered_last_sender = sender;
+                first = false;
             }
         }
 
@@ -553,8 +632,18 @@ namespace tether::ui {
             const bool pinned = g_messages.pin_next || opening || conversation_at_bottom();
             g_messages.pin_next = false;
 
-            const bool appended = handles.size() > g_messages.rendered.size() &&
-                                  std::equal(g_messages.rendered.begin(), g_messages.rendered.end(), handles.begin());
+            std::vector<std::string> bodies;
+            bodies.reserve(messages.size());
+            for (const auto& message : messages)
+                bodies.push_back(message.value("body", ""));
+            g_messages.tapback_targets = tether::bluetooth::tapback_targets(bodies);
+
+            bool appended = handles.size() > g_messages.rendered.size() &&
+                            std::equal(g_messages.rendered.begin(), g_messages.rendered.end(), handles.begin());
+            for (size_t i = g_messages.rendered.size(); appended && i < handles.size(); ++i)
+                if (g_messages.tapback_targets[i] >= 0 &&
+                    static_cast<size_t>(g_messages.tapback_targets[i]) < g_messages.rendered.size())
+                    appended = false;
 
             size_t from = g_messages.rendered.size();
             if (!appended) {
@@ -564,6 +653,7 @@ namespace tether::ui {
                 clear_list_box(g_messages.conversation);
                 g_messages.rendered_last_stamp = 0;
                 g_messages.rendered_last_outgoing = false;
+                g_messages.rendered_last_sender.clear();
                 from = 0;
             }
 
@@ -879,6 +969,7 @@ namespace tether::ui {
                 g_messages.rendered.clear();
                 g_messages.rendered_last_stamp = 0;
                 g_messages.rendered_last_outgoing = false;
+                g_messages.rendered_last_sender.clear();
                 gtk_widget_show_all(g_messages.conversation);
                 request_messages(g_messages.selected_thread);
             }
@@ -906,6 +997,7 @@ namespace tether::ui {
             g_messages.rendered.clear();
             g_messages.rendered_last_stamp = 0;
             g_messages.rendered_last_outgoing = false;
+            g_messages.rendered_last_sender.clear();
             gtk_widget_show_all(g_messages.conversation);
             gtk_widget_show(g_messages.compose_bar);
             gtk_stack_set_visible_child_name(GTK_STACK(g_messages.placeholder_stack), "conversation");
