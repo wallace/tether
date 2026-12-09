@@ -109,6 +109,21 @@ namespace {
         }
 
         void remove_session(const std::string& path) override { removed.push_back(path); }
+
+        // Sessions of ours that obexd holds for MAP without the supervisor
+        // knowing; dropping them frees the phone, so MAP stops being refused.
+        int orphaned_map = 0;
+        int stale_sweeps = 0;
+
+        int remove_stale_sessions(const std::string& target) override {
+            ++stale_sweeps;
+            if (target != "map" || orphaned_map == 0)
+                return 0;
+            const int dropped = orphaned_map;
+            orphaned_map = 0;
+            map_error.clear();
+            return dropped;
+        }
     };
 
 } // namespace
@@ -1299,4 +1314,36 @@ TEST(ContactPull, BackoffCapsAtThirtyMinutes) {
         EXPECT_TRUE(pull.due(now + wait));
         now += wait;
     }
+}
+
+// A CreateSession that timed out here can still complete in obexd, leaving a
+// session nobody holds a path for. The iPhone then refuses every new MAP
+// session until that orphan is removed.
+TEST(ProfileSupervisor, BusyDropsOurOrphanAndRetries) {
+    FakeProfiles ops;
+    ops.map_error = "connect to 5C:13:CC:81:4A:87: Connection refused (111)";
+    ops.orphaned_map = 1;
+    ProfileSupervisor sup(ops);
+
+    sup.tick(0, true);
+
+    EXPECT_TRUE(sup.status().map_open) << "the orphan was dropped but MAP was not retried";
+    EXPECT_EQ(sup.status().map_error, ObexError::None);
+    EXPECT_EQ(ops.map_attempts, 2);
+    EXPECT_EQ(ops.orphaned_map, 0);
+}
+
+// Refused with nothing of ours to drop: another computer or program holds the
+// session. Leave it alone and keep polling, without a second attempt per tick.
+TEST(ProfileSupervisor, BusyWithoutOrphanDoesNotRetry) {
+    FakeProfiles ops;
+    ops.map_error = "connect to 5C:13:CC:81:4A:87: Connection refused (111)";
+    ProfileSupervisor sup(ops);
+
+    sup.tick(0, true);
+
+    EXPECT_FALSE(sup.status().map_open);
+    EXPECT_EQ(sup.status().map_error, ObexError::Busy);
+    EXPECT_EQ(ops.map_attempts, 1);
+    EXPECT_EQ(ops.stale_sweeps, 1);
 }

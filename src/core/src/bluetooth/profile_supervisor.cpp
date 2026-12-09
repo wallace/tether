@@ -204,6 +204,21 @@ namespace tether::bluetooth {
             }
             error = classify_obex_error(err);
         }
+
+        // Refused can mean our own orphan holds the phone's only session: an
+        // earlier CreateSession timed out here but obexd finished it anyway.
+        // Another owner's session is left alone, so this retries only when one
+        // of ours was actually dropped.
+        if (error == ObexError::Busy && ops_.remove_stale_sessions(target) > 0) {
+            debug::log(INFO, "bluetooth: dropped an orphaned {} session; retrying", target);
+            path = ops_.create_session(target, err);
+            if (!path.empty()) {
+                error = ObexError::None;
+                retried = false;
+                return true;
+            }
+            error = classify_obex_error(err);
+        }
         return false;
     }
 
