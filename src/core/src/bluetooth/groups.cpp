@@ -46,6 +46,53 @@ namespace tether::bluetooth {
             return out;
         }
 
+        // " – " (en dash) between the reply target and the conversation.
+        const std::string REPLY_SEPARATOR = " \xE2\x80\x93 ";
+
+        // iOS wraps names in Unicode isolates (U+2066..U+2069) in some
+        // notification text; they are invisible and must not split a key.
+        std::string strip_isolates(const std::string& text) {
+            std::string out;
+            out.reserve(text.size());
+            for (size_t i = 0; i < text.size(); ++i) {
+                if (i + 2 < text.size() && static_cast<unsigned char>(text[i]) == 0xE2 &&
+                    static_cast<unsigned char>(text[i + 1]) == 0x81 &&
+                    static_cast<unsigned char>(text[i + 2]) >= 0xA6 &&
+                    static_cast<unsigned char>(text[i + 2]) <= 0xA9) {
+                    i += 2;
+                    continue;
+                }
+                out += text[i];
+            }
+            return out;
+        }
+
+        // Digits only, so "+1 (555) 000-0002" and "+15550000002" compare equal.
+        std::string digits(const std::string& text) {
+            std::string out;
+            for (char c : text)
+                if (std::isdigit(static_cast<unsigned char>(c)))
+                    out += c;
+            return out;
+        }
+
+        // Whether a notification title names the MAP sender.
+        bool same_sender(const std::string& title, const std::string& sender) {
+            if (sender.empty())
+                return false;
+            const std::string a = normalize_name(strip_isolates(title));
+            const std::string b = normalize_name(strip_isolates(sender));
+            if (!a.empty() && a == b)
+                return true;
+            const std::string da = digits(title);
+            const std::string db = digits(sender);
+            if (da.size() < 7 || db.size() < 7)
+                return false;
+            // tolerate a country code on one side only
+            return da.size() >= db.size() ? da.compare(da.size() - db.size(), db.size(), db) == 0
+                                          : db.compare(db.size() - da.size(), da.size(), da) == 0;
+        }
+
         // Splits "you, Alice & Bob" on commas and ampersands.
         std::vector<std::string> split_participants(const std::string& text) {
             std::vector<std::string> parts;
@@ -75,7 +122,19 @@ namespace tether::bluetooth {
     } // namespace
 
     bool parse_group_notification(const std::string& title, const std::string& subtitle, GroupInfo& out) {
-        const std::string clean_subtitle = trim(subtitle);
+        std::string clean_subtitle = strip_isolates(trim(subtitle));
+
+        // An inline reply prefixes the conversation with who was replied to:
+        // "Replied to Alice – Weekend Trip". The part after the dash is the
+        // same subtitle a plain message carries. A reply with no dash is one
+        // made in a one-to-one conversation.
+        if (lower(clean_subtitle).rfind("replied to ", 0) == 0) {
+            const size_t dash = clean_subtitle.find(REPLY_SEPARATOR);
+            if (dash == std::string::npos)
+                return false;
+            clean_subtitle = trim(clean_subtitle.substr(dash + REPLY_SEPARATOR.size()));
+        }
+
         if (clean_subtitle.empty())
             return false;
 
@@ -129,9 +188,11 @@ namespace tether::bluetooth {
 
     void GroupCorrelator::clear() { recent_.clear(); }
 
-    Correlation GroupCorrelator::correlate(const std::string& body, int64_t now, GroupInfo& out) const {
-        const MessageNotification* match = nullptr;
-        size_t matches = 0;
+    Correlation GroupCorrelator::correlate(const std::string& body,
+                                           int64_t now,
+                                           GroupInfo& out,
+                                           const std::string& sender) const {
+        std::vector<const MessageNotification*> matches;
 
         for (const auto& candidate : recent_) {
             if (now - candidate.received > GROUP_CORRELATION_WINDOW_SECONDS)
@@ -142,20 +203,51 @@ namespace tether::bluetooth {
             // matches the notification as a prefix rather than exactly.
             if (body.rfind(candidate.body, 0) != 0)
                 continue;
-
-            ++matches;
-            match = &candidate;
+            matches.push_back(&candidate);
         }
 
-        if (matches == 0)
+        if (matches.empty())
             return Correlation::NoMatch;
 
-        // two notifications with same text cannot be told apart
-        if (matches > 1)
-            return Correlation::Ambiguous;
+        // Several notifications can carry the same text ("Attachment: 1 Photo",
+        // "Loved an image"). They are only a problem when they disagree about the
+        // conversation, so settle on one when every candidate names the same
+        // thread. A one-to-one notification has an empty key.
+        auto settle = [&](const std::vector<const MessageNotification*>& set, GroupInfo& info) -> bool {
+            std::string key;
+            const MessageNotification* chosen = nullptr;
+            for (size_t i = 0; i < set.size(); ++i) {
+                GroupInfo parsed;
+                const std::string k =
+                    parse_group_notification(set[i]->sender, set[i]->subtitle, parsed) ? group_thread_key(parsed) : "";
+                if (i == 0)
+                    key = k;
+                else if (k != key)
+                    return false;
+                // the sender label is display only, but prefer the right one
+                if (!chosen || (!same_sender(chosen->sender, sender) && same_sender(set[i]->sender, sender)))
+                    chosen = set[i];
+            }
+            info = GroupInfo{};
+            if (!key.empty())
+                parse_group_notification(chosen->sender, chosen->subtitle, info);
+            return true;
+        };
 
         GroupInfo info;
-        if (!parse_group_notification(match->sender, match->subtitle, info))
+        bool settled = settle(matches, info);
+        if (!settled) {
+            // The candidates disagree; keep only those from the MAP sender.
+            std::vector<const MessageNotification*> from_sender;
+            for (const auto* candidate : matches)
+                if (same_sender(candidate->sender, sender))
+                    from_sender.push_back(candidate);
+            // two notifications with same text cannot be told apart
+            if (from_sender.empty() || !settle(from_sender, info))
+                return Correlation::Ambiguous;
+        }
+
+        if (!info.is_group)
             return Correlation::NoMatch;
         out = info;
         return Correlation::Matched;

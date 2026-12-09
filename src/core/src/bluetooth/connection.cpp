@@ -162,6 +162,10 @@ namespace tether::bluetooth {
         std::lock_guard<std::mutex> lock(g_group_mutex);
         g_correlator.observe({sender, subtitle, body, now});
         g_correlator.expire(now);
+        debug::log(INFO,
+                   "groups: Messages notification seen ({}), {} held for matching",
+                   subtitle.empty() ? "no subtitle" : "with subtitle",
+                   g_correlator.size());
     }
 
     ReplyEligibility group_reply_status(const std::string& thread_key, std::string& reason) {
@@ -1075,7 +1079,18 @@ namespace tether::bluetooth {
                 if (g_group_replies_enabled) {
                     GroupInfo info;
                     std::lock_guard<std::mutex> group_lock(g_group_mutex);
-                    if (g_correlator.correlate(message.body, now, info) == Correlation::Matched) {
+                    const std::string& sender = message.peer_name.empty() ? message.peer_address : message.peer_name;
+                    const Correlation result = g_correlator.correlate(message.body, now, info, sender);
+                    // No content is logged: the handle and the outcome are enough to
+                    // tell a missing notification from a refused match.
+                    if (result != Correlation::Matched && !message.outgoing)
+                        debug::log(INFO,
+                                   "groups: message {} not matched to a conversation ({}, {} recent Messages "
+                                   "notifications)",
+                                   message.handle,
+                                   result == Correlation::Ambiguous ? "ambiguous" : "no match",
+                                   g_correlator.size());
+                    if (result == Correlation::Matched) {
                         const std::string key = group_thread_key(info);
                         if (!key.empty()) {
 
