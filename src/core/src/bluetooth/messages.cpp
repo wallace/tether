@@ -99,22 +99,44 @@ namespace tether::bluetooth {
     // Linear scan. Only a handful of local sends are ever waiting to be
     // matched, and the prefix check rejects everything else before any string is
     // compared. Index by thread if the store ever grows enough for this to show.
-    void MessageStore::drop_local_echo(const Message& arrived) {
+    void MessageStore::drop_local_echo(Message& arrived) {
+        auto same_text = [&](const Message& existing, int64_t window) {
+            // The phone's copy is not byte-identical to what was typed. MAP
+            // listing reports the body with its line breaks flattened to
+            // spaces, so only the text itself can be compared.
+            return collapse_whitespace(existing.body) == collapse_whitespace(arrived.body) &&
+                   std::llabs(existing.timestamp - arrived.timestamp) <= window;
+        };
+        auto drop = [&](std::map<std::string, Message>::iterator it) {
+            const std::string handle = it->first;
+            order_.erase(std::remove(order_.begin(), order_.end(), handle), order_.end());
+            by_handle_.erase(it);
+        };
+
+        auto group_match = by_handle_.end();
+        size_t group_matches = 0;
         for (auto it = by_handle_.begin(); it != by_handle_.end(); ++it) {
             const Message& existing = it->second;
             if (!existing.outgoing || !is_local_handle(existing.handle))
                 continue;
-            // The phone's copy is not byte-identical to what was typed. MAP
-            // listing reports the body with its line breaks flattened to
-            // spaces, so only the text itself can be compared.
-            if (existing.thread_key != arrived.thread_key ||
-                collapse_whitespace(existing.body) != collapse_whitespace(arrived.body))
+            if (existing.thread_key == arrived.thread_key) {
+                if (same_text(existing, LOCAL_ECHO_WINDOW_SECONDS)) {
+                    drop(it);
+                    return;
+                }
                 continue;
-            if (std::llabs(existing.timestamp - arrived.timestamp) > LOCAL_ECHO_WINDOW_SECONDS)
-                continue;
-            order_.erase(std::remove(order_.begin(), order_.end(), existing.handle), order_.end());
-            by_handle_.erase(it);
-            return;
+            }
+            if (existing.thread_key.rfind("group:", 0) == 0 && same_text(existing, GROUP_ECHO_WINDOW_SECONDS)) {
+                group_match = it;
+                ++group_matches;
+            }
+        }
+
+        if (group_matches == 1 && arrived.thread_key.rfind("group:", 0) != 0) {
+            arrived.thread_key = group_match->second.thread_key;
+            arrived.peer_address.clear();
+            arrived.peer_name.clear();
+            drop(group_match);
         }
     }
 

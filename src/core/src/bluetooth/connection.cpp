@@ -1092,7 +1092,7 @@ namespace tether::bluetooth {
                     }
                 }
                 if (g_messages.add(message))
-                    fresh.push_back(message);
+                    fresh.push_back(*g_messages.find(message.handle));
                 else
                     g_messages.set_read(message.handle, message.read);
             }

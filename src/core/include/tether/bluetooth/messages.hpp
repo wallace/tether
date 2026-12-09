@@ -21,6 +21,8 @@ namespace tether::bluetooth {
     // message may be before they stop being treated as the same message.
     inline constexpr int64_t LOCAL_ECHO_WINDOW_SECONDS = 300;
 
+    inline constexpr int64_t GROUP_ECHO_WINDOW_SECONDS = 120;
+
     // True for a MAP folder holding messages the phone sent.
     bool is_outgoing_folder(const std::string& folder);
 
@@ -88,7 +90,7 @@ namespace tether::bluetooth {
         void trim();
         // Removes the placeholder written when the user sent `arrived` from here,
         // now that the phone has listed its own copy of it.
-        void drop_local_echo(const Message& arrived);
+        void drop_local_echo(Message& arrived);
 
         // The key every message of `thread_key`'s peer is filed under
         const std::string& canonical_key(const std::string& thread_key);
