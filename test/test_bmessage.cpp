@@ -545,6 +545,75 @@ TEST(MessageStore, UnrelatedOutgoingMessagesAreNotCollapsed) {
     EXPECT_EQ(store.size(), 4u) << "a distinct message was mistaken for a duplicate";
 }
 
+namespace {
+
+    Message local_group_send(const std::string& thread, const std::string& body, int64_t ts) {
+        Message m = local_send(thread, body, ts);
+        m.peer_address.clear();
+        return m;
+    }
+
+} // namespace
+
+// iOS lists a message sent to a group under one member, here by an iMessage
+// email the roster never used. The copy belongs in the group's thread, not in a
+// new one-to-one thread with that member.
+TEST(MessageStore, GroupSendCopyIsRefiledIntoTheGroup) {
+    MessageStore store;
+    ASSERT_TRUE(store.add(local_group_send("group:name:family", "test", 1000)));
+    Message copy = phone_copy("m9", "email:ann@example.com", "test", 1004);
+    copy.peer_name = "Ann";
+    ASSERT_TRUE(store.add(copy));
+
+    EXPECT_EQ(store.size(), 1u);
+    auto threads = store.threads();
+    ASSERT_EQ(threads.size(), 1u);
+    EXPECT_EQ(threads[0].key, "group:name:family");
+    auto messages = store.messages("group:name:family");
+    ASSERT_EQ(messages.size(), 1u);
+    EXPECT_EQ(messages[0].handle, "m9");
+    EXPECT_TRUE(messages[0].peer_name.empty()) << "the member's name must not label our own message";
+}
+
+TEST(MessageStore, GroupSendCopyIsRefiledOnReplayToo) {
+    MessageStore store;
+    store.add(local_group_send("group:name:family", "test", 1000));
+    store.add(phone_copy("m9", "email:ann@example.com", "test", 1004));
+    store.add(phone_copy("m9", "email:ann@example.com", "test", 1004));
+
+    EXPECT_EQ(store.size(), 1u);
+    EXPECT_TRUE(store.messages("email:ann@example.com").empty());
+}
+
+// A one-to-one send with the same text is the better match and wins.
+TEST(MessageStore, SameThreadEchoBeatsAGroupSend) {
+    MessageStore store;
+    store.add(local_group_send("group:name:family", "ok", 1000));
+    store.add(local_send("tel:+1111", "ok", 1001));
+    store.add(phone_copy("m9", "tel:+1111", "ok", 1003));
+
+    EXPECT_EQ(store.messages("tel:+1111").size(), 1u);
+    auto group = store.messages("group:name:family");
+    ASSERT_EQ(group.size(), 1u);
+    EXPECT_TRUE(is_local_handle(group[0].handle)) << "the group send is still waiting for its own copy";
+}
+
+TEST(MessageStore, GroupSendCopyIsNotGuessed) {
+    MessageStore store;
+    // Two groups were sent the same text: either could own the copy.
+    store.add(local_group_send("group:name:family", "ok", 1000));
+    store.add(local_group_send("group:name:work", "ok", 1001));
+    store.add(phone_copy("m1", "tel:+1111", "ok", 1003));
+    EXPECT_EQ(store.messages("tel:+1111").size(), 1u);
+
+    // Outside the shorter group window the copy is left where the phone put it.
+    MessageStore late;
+    late.add(local_group_send("group:name:family", "ok", 1000));
+    late.add(phone_copy("m2", "tel:+1111", "ok", 1000 + GROUP_ECHO_WINDOW_SECONDS + 1));
+    EXPECT_EQ(late.messages("tel:+1111").size(), 1u);
+    EXPECT_EQ(late.messages("group:name:family").size(), 1u);
+}
+
 // The journal replays the placeholder and the phone's copy in the order they
 // were written, so a restart must collapse them the same way.
 TEST(MessageStore, EchoIsCollapsedOnReplayToo) {

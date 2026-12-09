@@ -1091,8 +1091,10 @@ namespace tether::bluetooth {
                         }
                     }
                 }
+                // The store may re-file the message (a group send's copy), so
+                // announce and journal what it kept.
                 if (g_messages.add(message))
-                    fresh.push_back(message);
+                    fresh.push_back(*g_messages.find(message.handle));
                 else
                     g_messages.set_read(message.handle, message.read);
             }
