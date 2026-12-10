@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: tether\n"
 "Report-Msgid-Bugs-To: zack@bartel.com\n"
-"POT-Creation-Date: 2026-12-07 18:53-0800\n"
+"POT-Creation-Date: 2026-12-09 16:40-0500\n"
 "PO-Revision-Date: 2026-08-23\n"
 "Last-Translator: Tether project\n"
 "Language-Team: Russian\n"
@@ -2966,6 +2966,17 @@ msgstr[0] "{} непрочитанное сообщение"
 msgstr[1] "{} непрочитанных сообщения"
 msgstr[2] "{} непрочитанных сообщений"
 
+#. TRANSLATORS: The user, as the author of a reaction.
+#: src/gtk/messages_view.cpp
+msgid "You"
+msgstr "Вы"
+
+#. TRANSLATORS: Read aloud for a reaction under a message, {} is the emoji and who reacted.
+#: src/gtk/messages_view.cpp
+#, c++-format
+msgid "Reaction: {}"
+msgstr "Реакция: {}"
+
 #. TRANSLATORS: Read aloud before a message you sent, {} is the message.
 #: src/gtk/messages_view.cpp
 #, c++-format
@@ -3689,6 +3700,18 @@ msgstr ""
 #: src/gtk/tether-nautilus.py
 msgid "Send with Tether"
 msgstr "Отправить через Tether"
+
+#~ msgid ""
+#~ "With --send-file, send to one connected device (name or fingerprint)."
+#~ msgstr ""
+#~ "С --send-file отправить на одно подключённое устройство (имя или "
+#~ "отпечаток)."
+
+#, c++-format
+#~ msgid "No connected device named {}. Run 'tether status' to see them.\n"
+#~ msgstr ""
+#~ "Нет подключённого устройства с именем {}. Запустите 'tether status', "
+#~ "чтобы увидеть их.\n"
 
 #~ msgid "Stop popups from this app. Undo in Settings."
 #~ msgstr ""

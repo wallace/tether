@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: tether\n"
 "Report-Msgid-Bugs-To: zack@bartel.com\n"
-"POT-Creation-Date: 2026-12-07 18:53-0800\n"
+"POT-Creation-Date: 2026-12-09 16:40-0500\n"
 "PO-Revision-Date: 2026-08-22\n"
 "Last-Translator: Tether project\n"
 "Language-Team: Spanish\n"
@@ -2981,6 +2981,17 @@ msgid_plural "{} unread messages"
 msgstr[0] "{} mensaje sin leer"
 msgstr[1] "{} mensajes sin leer"
 
+#. TRANSLATORS: The user, as the author of a reaction.
+#: src/gtk/messages_view.cpp
+msgid "You"
+msgstr "Tú"
+
+#. TRANSLATORS: Read aloud for a reaction under a message, {} is the emoji and who reacted.
+#: src/gtk/messages_view.cpp
+#, c++-format
+msgid "Reaction: {}"
+msgstr "Reacción: {}"
+
 #. TRANSLATORS: Read aloud before a message you sent, {} is the message.
 #: src/gtk/messages_view.cpp
 #, c++-format
@@ -3701,6 +3712,17 @@ msgstr "iPhone;iOS;SMS;Mensajes;Portapapeles;Archivos;Notificaciones;Llamadas;Ai
 #: src/gtk/tether-nautilus.py
 msgid "Send with Tether"
 msgstr "Enviar con Tether"
+
+#~ msgid ""
+#~ "With --send-file, send to one connected device (name or fingerprint)."
+#~ msgstr ""
+#~ "Con --send-file, enviar a un dispositivo conectado (nombre o huella)."
+
+#, c++-format
+#~ msgid "No connected device named {}. Run 'tether status' to see them.\n"
+#~ msgstr ""
+#~ "No hay ningún dispositivo conectado llamado {}. Ejecute 'tether status' "
+#~ "para verlos.\n"
 
 #~ msgid "Stop popups from this app. Undo in Settings."
 #~ msgstr "Deja de mostrar avisos de esta app. Se deshace en Ajustes."

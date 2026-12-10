@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: tether\n"
 "Report-Msgid-Bugs-To: zack@bartel.com\n"
-"POT-Creation-Date: 2026-12-07 18:53-0800\n"
+"POT-Creation-Date: 2026-12-09 16:40-0500\n"
 "PO-Revision-Date: 2026-08-23\n"
 "Last-Translator: Tether project\n"
 "Language-Team: Turkish\n"
@@ -2935,6 +2935,17 @@ msgid_plural "{} unread messages"
 msgstr[0] "{} okunmamış mesaj"
 msgstr[1] "{} okunmamış mesaj"
 
+#. TRANSLATORS: The user, as the author of a reaction.
+#: src/gtk/messages_view.cpp
+msgid "You"
+msgstr "Siz"
+
+#. TRANSLATORS: Read aloud for a reaction under a message, {} is the emoji and who reacted.
+#: src/gtk/messages_view.cpp
+#, c++-format
+msgid "Reaction: {}"
+msgstr "Tepki: {}"
+
 #. TRANSLATORS: Read aloud before a message you sent, {} is the message.
 #: src/gtk/messages_view.cpp
 #, c++-format
@@ -3654,6 +3665,15 @@ msgstr "iPhone;iOS;SMS;Mesajlar;Pano;Dosyalar;Bildirimler;Aramalar;AirPods;"
 #: src/gtk/tether-nautilus.py
 msgid "Send with Tether"
 msgstr "Tether ile gönder"
+
+#~ msgid ""
+#~ "With --send-file, send to one connected device (name or fingerprint)."
+#~ msgstr "--send-file ile bağlı tek bir aygıta gönder (ad veya parmak izi)."
+
+#, c++-format
+#~ msgid "No connected device named {}. Run 'tether status' to see them.\n"
+#~ msgstr ""
+#~ "{} adında bağlı aygıt yok. Görmek için 'tether status' çalıştırın.\n"
 
 #~ msgid "Stop popups from this app. Undo in Settings."
 #~ msgstr ""

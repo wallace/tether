@@ -291,3 +291,24 @@ TEST(Groups, CorruptRosterResolvesToNothing) {
     EXPECT_TRUE(GroupRoster::deserialize("[]").empty());
     EXPECT_TRUE(GroupRoster::deserialize("").empty());
 }
+
+// --- Titles --------------------------------------------------------------
+
+TEST(Groups, TitlesANamedGroupByItsName) {
+    GroupInfo info;
+    ASSERT_TRUE(parse_group_notification("Alice", "Weekend Trip", info));
+    EXPECT_EQ(group_display_name(group_thread_key(info), &info), "Weekend Trip");
+}
+
+TEST(Groups, TitlesAnUnnamedGroupByItsMembers) {
+    GroupInfo info;
+    ASSERT_TRUE(parse_group_notification("Alice", "To you, Bob & Carol", info));
+    EXPECT_EQ(group_display_name(group_thread_key(info), &info), "Bob, Carol");
+}
+
+// After a restart nothing remembers the notification, only the key.
+TEST(Groups, RebuildsATitleFromTheKeyAlone) {
+    EXPECT_EQ(group_display_name("group:name:weekend-trip", nullptr), "Weekend Trip");
+    EXPECT_EQ(group_display_name("group:members:bob+carol-smith", nullptr), "Bob, Carol Smith");
+    EXPECT_EQ(group_display_name("tel:+15550000002", nullptr), "");
+}
