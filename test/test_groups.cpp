@@ -211,8 +211,56 @@ TEST(Groups, ReportsNoMatchForAnUnrelatedMessage) {
 TEST(Groups, ExpiryDropsStaleNotifications) {
     GroupCorrelator correlator;
     correlator.observe(notification("Alice", "To you & Bob", "hello", 100));
-    correlator.expire(100 + GROUP_CORRELATION_WINDOW_SECONDS + 1);
+    correlator.expire(100 + GROUP_NOTIFICATION_RETENTION_SECONDS);
+    EXPECT_EQ(correlator.size(), 1u);
+    correlator.expire(100 + GROUP_NOTIFICATION_RETENTION_SECONDS + 1);
     EXPECT_EQ(correlator.size(), 0u);
+}
+
+TEST(Groups, ExpiryKeepsOnlyTheNewestNotifications) {
+    GroupCorrelator correlator;
+    for (size_t i = 0; i < GROUP_NOTIFICATION_LIMIT + 3; ++i)
+        correlator.observe(notification("Alice", "Weekend Trip", "n" + std::to_string(i), 100));
+    correlator.expire(100);
+    ASSERT_EQ(correlator.size(), GROUP_NOTIFICATION_LIMIT);
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("n2", 100, info), Correlation::NoMatch);
+    EXPECT_EQ(correlator.correlate("n3", 100, info), Correlation::Matched);
+}
+
+TEST(Groups, MatchesMessagesThatArriveLongAfterTheirNotification) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "are you at Costco?", 1000));
+    correlator.expire(1000 + 45 * 60);
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("are you at Costco?", 995, info, "Alice"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+}
+
+TEST(Groups, MatchesANotificationThatCameAFewMinutesLate) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "How much was the chair?", 1156));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("How much was the chair?", 1000, info), Correlation::Matched);
+}
+
+TEST(Groups, IgnoresANotificationFromLongAfterTheMessage) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "Yes", 1000 + GROUP_NOTIFICATION_LATE_SECONDS + 1));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("Yes", 1000, info, "Alice"), Correlation::NoMatch);
+}
+
+TEST(Groups, IgnoresANotificationFromBeforeTheMessage) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "Yes", 1000));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("Yes", 1000 + 60 * 60, info, "Alice"), Correlation::NoMatch);
 }
 
 // --- Reply routing -------------------------------------------------------

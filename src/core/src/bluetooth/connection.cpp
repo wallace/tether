@@ -1080,7 +1080,8 @@ namespace tether::bluetooth {
                     GroupInfo info;
                     std::lock_guard<std::mutex> group_lock(g_group_mutex);
                     const std::string& sender = message.peer_name.empty() ? message.peer_address : message.peer_name;
-                    const Correlation result = g_correlator.correlate(message.body, now, info, sender);
+                    const Correlation result = g_correlator.correlate(
+                        message.body, message.timestamp > 0 ? message.timestamp : now, info, sender);
                     if (result != Correlation::Matched && !message.outgoing)
                         debug::log(INFO,
                                    "groups: message {} not matched to a conversation ({}, {} recent Messages "

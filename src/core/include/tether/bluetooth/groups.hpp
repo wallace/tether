@@ -11,6 +11,9 @@
 namespace tether::bluetooth {
 
     inline constexpr int GROUP_CORRELATION_WINDOW_SECONDS = 30;
+    inline constexpr int GROUP_NOTIFICATION_LATE_SECONDS = 300;
+    inline constexpr int GROUP_NOTIFICATION_RETENTION_SECONDS = 24 * 60 * 60;
+    inline constexpr size_t GROUP_NOTIFICATION_LIMIT = 2000;
 
     // What the Messages notification revealed about a conversation.
     struct GroupInfo {
@@ -60,7 +63,7 @@ namespace tether::bluetooth {
         void clear();
 
         Correlation
-            correlate(const std::string& body, int64_t now, GroupInfo& out, const std::string& sender = {}) const;
+            correlate(const std::string& body, int64_t sent, GroupInfo& out, const std::string& sender = {}) const;
 
         size_t size() const { return recent_.size(); }
 

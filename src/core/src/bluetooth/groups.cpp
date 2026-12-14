@@ -172,20 +172,24 @@ namespace tether::bluetooth {
     void GroupCorrelator::observe(const MessageNotification& notification) { recent_.push_back(notification); }
 
     void GroupCorrelator::expire(int64_t now) {
-        std::erase_if(
-            recent_, [&](const MessageNotification& n) { return now - n.received > GROUP_CORRELATION_WINDOW_SECONDS; });
+        std::erase_if(recent_, [&](const MessageNotification& n) {
+            return now - n.received > GROUP_NOTIFICATION_RETENTION_SECONDS;
+        });
+        if (recent_.size() > GROUP_NOTIFICATION_LIMIT)
+            recent_.erase(recent_.begin(), recent_.end() - GROUP_NOTIFICATION_LIMIT);
     }
 
     void GroupCorrelator::clear() { recent_.clear(); }
 
     Correlation GroupCorrelator::correlate(const std::string& body,
-                                           int64_t now,
+                                           int64_t sent,
                                            GroupInfo& out,
                                            const std::string& sender) const {
         std::vector<const MessageNotification*> matches;
 
         for (const auto& candidate : recent_) {
-            if (now - candidate.received > GROUP_CORRELATION_WINDOW_SECONDS)
+            if (candidate.received < sent - GROUP_CORRELATION_WINDOW_SECONDS ||
+                candidate.received > sent + GROUP_NOTIFICATION_LATE_SECONDS)
                 continue;
             if (candidate.body.empty())
                 continue;
