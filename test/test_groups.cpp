@@ -59,6 +59,31 @@ TEST(Groups, TreatsAOneToOneNotificationAsNotAGroup) {
     EXPECT_FALSE(parse_group_notification("Alice", "To you", info)) << "only the user means no other members";
 }
 
+TEST(Groups, ReadsTheConversationOutOfAReplySubtitle) {
+    GroupInfo plain;
+    GroupInfo reply;
+    ASSERT_TRUE(parse_group_notification("Alice", "Weekend Trip", plain));
+    ASSERT_TRUE(parse_group_notification("Alice", "Replied to Bob \xE2\x80\x93 Weekend Trip", reply));
+    EXPECT_EQ(group_thread_key(reply), group_thread_key(plain));
+
+    GroupInfo unnamed;
+    ASSERT_TRUE(parse_group_notification("Alice", "Replied to +1 (555) 000-0002 \xE2\x80\x93 To you & Bob", unnamed));
+    EXPECT_EQ(group_thread_key(unnamed), "group:members:bob");
+}
+
+TEST(Groups, AReplyWithNoConversationIsOneToOne) {
+    GroupInfo info;
+    EXPECT_FALSE(parse_group_notification("Alice", "Replied to you", info));
+}
+
+TEST(Groups, IgnoresUnicodeIsolatesInASubtitle) {
+    GroupInfo plain;
+    GroupInfo isolated;
+    ASSERT_TRUE(parse_group_notification("Alice", "Weekend Trip", plain));
+    ASSERT_TRUE(parse_group_notification("Alice", "\xE2\x81\xA8Weekend Trip\xE2\x81\xA9", isolated));
+    EXPECT_EQ(group_thread_key(isolated), group_thread_key(plain));
+}
+
 // iOS supplies a name but no conversation identifier, so two groups sharing a
 // name collapse into one local thread. That is a documented limitation, and the
 // key has to make it visible rather than pretend otherwise.
@@ -126,6 +151,55 @@ TEST(Groups, RefusesAmbiguousRepeatedBodies) {
     EXPECT_EQ(correlator.correlate("ok", 102, info), Correlation::Ambiguous);
 }
 
+TEST(Groups, MatchesRepeatedBodiesThatAgreeOnTheGroup) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "Attachment: 1 Photo", 100));
+    correlator.observe(notification("Bob", "Weekend Trip", "Attachment: 1 Photo", 101));
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("Attachment: 1 Photo", 102, info, "Bob"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+    EXPECT_EQ(info.sender, "Bob") << "the label comes from the sender's own notification";
+}
+
+TEST(Groups, SenderSettlesRepeatedBodiesFromDifferentGroups) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "To you & Bob", "ok", 100));
+    correlator.observe(notification("Carol", "Weekend Trip", "ok", 101));
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("ok", 102, info, "Carol"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+}
+
+TEST(Groups, SenderMatchesAFormattedPhoneNumber) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("+1 (555) 000-0009", "Weekend Trip", "ok", 100));
+    correlator.observe(notification("Alice", "To you & Bob", "ok", 101));
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("ok", 102, info, "+15550000009"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+}
+
+TEST(Groups, StaysAmbiguousWhenOneSenderPostedTheSameTextToTwoGroups) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "To you & Bob", "ok", 100));
+    correlator.observe(notification("Alice", "Weekend Trip", "ok", 101));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("ok", 102, info, "Alice"), Correlation::Ambiguous);
+}
+
+TEST(Groups, RepeatedOneToOneBodiesAreNoMatch) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "", "ok", 100));
+    correlator.observe(notification("Bob", "", "ok", 101));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("ok", 102, info, "Bob"), Correlation::NoMatch);
+}
+
 TEST(Groups, ReportsNoMatchForAnUnrelatedMessage) {
     GroupCorrelator correlator;
     correlator.observe(notification("Alice", "To you & Bob", "hello", 100));
@@ -137,8 +211,88 @@ TEST(Groups, ReportsNoMatchForAnUnrelatedMessage) {
 TEST(Groups, ExpiryDropsStaleNotifications) {
     GroupCorrelator correlator;
     correlator.observe(notification("Alice", "To you & Bob", "hello", 100));
-    correlator.expire(100 + GROUP_CORRELATION_WINDOW_SECONDS + 1);
+    correlator.expire(100 + GROUP_NOTIFICATION_RETENTION_SECONDS);
+    EXPECT_EQ(correlator.size(), 1u);
+    correlator.expire(100 + GROUP_NOTIFICATION_RETENTION_SECONDS + 1);
     EXPECT_EQ(correlator.size(), 0u);
+}
+
+TEST(Groups, ExpiryKeepsOnlyTheNewestNotifications) {
+    GroupCorrelator correlator;
+    for (size_t i = 0; i < GROUP_NOTIFICATION_LIMIT + 3; ++i)
+        correlator.observe(notification("Alice", "Weekend Trip", "n" + std::to_string(i), 100));
+    correlator.expire(100);
+    ASSERT_EQ(correlator.size(), GROUP_NOTIFICATION_LIMIT);
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("n2", 100, info), Correlation::NoMatch);
+    EXPECT_EQ(correlator.correlate("n3", 100, info), Correlation::Matched);
+}
+
+TEST(Groups, ObservingTheSameNotificationAgainKeepsOneCopy) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "hello", 100));
+    correlator.observe(notification("Alice", "Weekend Trip", "hello", 100));
+    EXPECT_EQ(correlator.size(), 1u);
+    correlator.observe(notification("Alice", "Weekend Trip", "hello", 160));
+    EXPECT_EQ(correlator.size(), 2u);
+}
+
+TEST(Groups, TheLimitDropsTheOldestByWhenTheyWereDelivered) {
+    GroupCorrelator correlator;
+    for (size_t i = 0; i < GROUP_NOTIFICATION_LIMIT; ++i)
+        correlator.observe(notification("Alice", "Weekend Trip", "n" + std::to_string(i), 1000));
+    correlator.observe(notification("Alice", "Weekend Trip", "replayed", 500));
+    correlator.expire(1000);
+    ASSERT_EQ(correlator.size(), GROUP_NOTIFICATION_LIMIT);
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("replayed", 500, info), Correlation::NoMatch);
+    EXPECT_EQ(correlator.correlate("n0", 1000, info), Correlation::Matched);
+}
+
+TEST(Groups, MatchesANotificationReplayedLongAfterItWasDelivered) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Matt", "Weekend Trip", "Wait, are you at Costco?", 1000));
+    correlator.expire(1000 + 45 * 60);
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("Wait, are you at Costco?", 998, info, "Matt"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+}
+
+TEST(Groups, MatchesMessagesThatArriveLongAfterTheirNotification) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "are you at Costco?", 1000));
+    correlator.expire(1000 + 45 * 60);
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("are you at Costco?", 995, info, "Alice"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+}
+
+TEST(Groups, MatchesANotificationThatCameAFewMinutesLate) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "How much was the chair?", 1156));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("How much was the chair?", 1000, info), Correlation::Matched);
+}
+
+TEST(Groups, IgnoresANotificationFromLongAfterTheMessage) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "Yes", 1000 + GROUP_NOTIFICATION_LATE_SECONDS + 1));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("Yes", 1000, info, "Alice"), Correlation::NoMatch);
+}
+
+TEST(Groups, IgnoresANotificationFromBeforeTheMessage) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "Yes", 1000));
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("Yes", 1000 + 60 * 60, info, "Alice"), Correlation::NoMatch);
 }
 
 // --- Reply routing -------------------------------------------------------

@@ -158,10 +158,14 @@ namespace tether::bluetooth {
     void observe_message_notification(const std::string& sender,
                                       const std::string& subtitle,
                                       const std::string& body,
-                                      int64_t now) {
+                                      int64_t received) {
         std::lock_guard<std::mutex> lock(g_group_mutex);
-        g_correlator.observe({sender, subtitle, body, now});
-        g_correlator.expire(now);
+        g_correlator.observe({sender, subtitle, body, received});
+        g_correlator.expire(static_cast<int64_t>(std::time(nullptr)));
+        debug::log(INFO,
+                   "groups: Messages notification seen ({}), {} held for matching",
+                   subtitle.empty() ? "no subtitle" : "with subtitle",
+                   g_correlator.size());
     }
 
     ReplyEligibility group_reply_status(const std::string& thread_key, std::string& reason) {
@@ -1075,7 +1079,17 @@ namespace tether::bluetooth {
                 if (g_group_replies_enabled) {
                     GroupInfo info;
                     std::lock_guard<std::mutex> group_lock(g_group_mutex);
-                    if (g_correlator.correlate(message.body, now, info) == Correlation::Matched) {
+                    const std::string& sender = message.peer_name.empty() ? message.peer_address : message.peer_name;
+                    const Correlation result = g_correlator.correlate(
+                        message.body, message.timestamp > 0 ? message.timestamp : now, info, sender);
+                    if (result != Correlation::Matched && !message.outgoing)
+                        debug::log(INFO,
+                                   "groups: message {} not matched to a conversation ({}, {} recent Messages "
+                                   "notifications)",
+                                   message.handle,
+                                   result == Correlation::Ambiguous ? "ambiguous" : "no match",
+                                   g_correlator.size());
+                    if (result == Correlation::Matched) {
                         const std::string key = group_thread_key(info);
                         if (!key.empty()) {
 

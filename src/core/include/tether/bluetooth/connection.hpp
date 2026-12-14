@@ -129,7 +129,7 @@ namespace tether::bluetooth {
     void observe_message_notification(const std::string& sender,
                                       const std::string& subtitle,
                                       const std::string& body,
-                                      int64_t now);
+                                      int64_t received);
 
     // Why a group thread can or cannot be replied to, for the UI to show.
     ReplyEligibility group_reply_status(const std::string& thread_key, std::string& reason);
