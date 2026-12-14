@@ -140,6 +140,12 @@ namespace tether::bluetooth {
             // "To Alice" with nobody else is a one-to-one conversation.
             if (out.participants.empty())
                 return false;
+            const std::string sender_slug = normalize_name(out.sender);
+            const bool listed = std::any_of(out.participants.begin(), out.participants.end(), [&](const auto& name) {
+                return normalize_name(name) == sender_slug;
+            });
+            if (!sender_slug.empty() && !listed)
+                out.participants.push_back(out.sender);
             return true;
         }
 

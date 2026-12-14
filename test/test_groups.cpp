@@ -29,19 +29,38 @@ TEST(Groups, ParsesAnUnnamedGroupSubtitle) {
     EXPECT_TRUE(info.is_group);
     EXPECT_FALSE(info.named);
     EXPECT_EQ(info.sender, "Alice");
-    ASSERT_EQ(info.participants.size(), 1u);
+    ASSERT_EQ(info.participants.size(), 2u);
     EXPECT_EQ(info.participants[0], "Bob") << "the user is a member but never a reply recipient";
+    EXPECT_EQ(info.participants[1], "Alice");
 }
 
 TEST(Groups, ParsesLongerParticipantLists) {
     GroupInfo info;
     ASSERT_TRUE(parse_group_notification("Alice", "To you, Bob & Carol", info));
-    ASSERT_EQ(info.participants.size(), 2u);
+    ASSERT_EQ(info.participants.size(), 3u);
     EXPECT_EQ(info.participants[0], "Bob");
     EXPECT_EQ(info.participants[1], "Carol");
+    EXPECT_EQ(info.participants[2], "Alice");
 
     ASSERT_TRUE(parse_group_notification("Alice", "To Bob, Carol & you", info));
-    ASSERT_EQ(info.participants.size(), 2u);
+    ASSERT_EQ(info.participants.size(), 3u);
+}
+
+TEST(Groups, EachSenderOfAnUnnamedGroupGetsTheSameKey) {
+    GroupInfo from_kristina;
+    GroupInfo from_suzie;
+    ASSERT_TRUE(parse_group_notification("Kristina", "To you & Suzie", from_kristina));
+    ASSERT_TRUE(parse_group_notification("Suzie", "To you & Kristina", from_suzie));
+
+    EXPECT_EQ(group_thread_key(from_kristina), "group:members:kristina+suzie");
+    EXPECT_EQ(group_thread_key(from_suzie), group_thread_key(from_kristina));
+}
+
+TEST(Groups, ASenderAlreadyInTheSubtitleIsNotAddedTwice) {
+    GroupInfo info;
+    ASSERT_TRUE(parse_group_notification("Alice", "To you, Alice & Bob", info));
+    EXPECT_EQ(info.participants.size(), 2u);
+    EXPECT_EQ(group_thread_key(info), "group:members:alice+bob");
 }
 
 TEST(Groups, ParsesANamedGroup) {
@@ -68,7 +87,7 @@ TEST(Groups, ReadsTheConversationOutOfAReplySubtitle) {
 
     GroupInfo unnamed;
     ASSERT_TRUE(parse_group_notification("Alice", "Replied to +1 (555) 000-0002 \xE2\x80\x93 To you & Bob", unnamed));
-    EXPECT_EQ(group_thread_key(unnamed), "group:members:bob");
+    EXPECT_EQ(group_thread_key(unnamed), "group:members:alice+bob");
 }
 
 TEST(Groups, AReplyWithNoConversationIsOneToOne) {
@@ -100,7 +119,7 @@ TEST(Groups, UnnamedGroupKeyDoesNotDependOnMemberOrder) {
     GroupInfo first;
     GroupInfo second;
     ASSERT_TRUE(parse_group_notification("Alice", "To you, Bob & Carol", first));
-    ASSERT_TRUE(parse_group_notification("Carol", "To Bob, you & Alice", second));
+    ASSERT_TRUE(parse_group_notification("Alice", "To Bob, you & Dave", second));
 
     EXPECT_NE(group_thread_key(first), group_thread_key(second))
         << "different member sets are different conversations";
@@ -299,6 +318,7 @@ TEST(Groups, IgnoresANotificationFromBeforeTheMessage) {
 
 TEST(Groups, ResolvesAnUnnamedGroupWhenEveryNameIsUnambiguous) {
     auto contacts = contacts_with(
+        "BEGIN:VCARD\nFN:Alice\nTEL:+15550000001\nEND:VCARD\n"
         "BEGIN:VCARD\nFN:Bob\nTEL:+15550000002\nEND:VCARD\n"
         "BEGIN:VCARD\nFN:Carol\nTEL:+15550000003\nEND:VCARD\n");
 
@@ -310,7 +330,7 @@ TEST(Groups, ResolvesAnUnnamedGroupWhenEveryNameIsUnambiguous) {
     EXPECT_EQ(resolve_group_recipients(info, group_thread_key(info), contacts, GroupRoster{}, true, recipients, reason),
               ReplyEligibility::Allowed)
         << reason;
-    EXPECT_EQ(recipients.size(), 2u);
+    EXPECT_EQ(recipients.size(), 3u) << "the sender is a recipient of the reply";
 }
 
 // A name matching two contacts must never be resolved by picking one: the
