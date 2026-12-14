@@ -525,11 +525,13 @@ int main(int argc, char** argv) {
                 [&notifier](const tether::bluetooth::ancs::Notification& notification) {
                     // Messages notifications are the only side channel that says
                     // which conversation a MAP message belongs to.
-                    if (!notification.pre_existing && notification.app_id == tether::bluetooth::ancs::APP_ID_MESSAGES) {
+                    if (notification.app_id == tether::bluetooth::ancs::APP_ID_MESSAGES) {
                         tether::bluetooth::observe_message_notification(notification.title,
                                                                         notification.subtitle,
                                                                         notification.body,
-                                                                        static_cast<int64_t>(std::time(nullptr)));
+                                                                        notification.received
+                                                                            ? notification.received
+                                                                            : static_cast<int64_t>(std::time(nullptr)));
                     }
 
                     // A code in the backlog is stale.

@@ -169,14 +169,21 @@ namespace tether::bluetooth {
         return key;
     }
 
-    void GroupCorrelator::observe(const MessageNotification& notification) { recent_.push_back(notification); }
+    void GroupCorrelator::observe(const MessageNotification& notification) {
+        if (std::find(recent_.begin(), recent_.end(), notification) == recent_.end())
+            recent_.push_back(notification);
+    }
 
     void GroupCorrelator::expire(int64_t now) {
         std::erase_if(recent_, [&](const MessageNotification& n) {
             return now - n.received > GROUP_NOTIFICATION_RETENTION_SECONDS;
         });
-        if (recent_.size() > GROUP_NOTIFICATION_LIMIT)
+        if (recent_.size() > GROUP_NOTIFICATION_LIMIT) {
+            std::stable_sort(recent_.begin(), recent_.end(), [](const auto& a, const auto& b) {
+                return a.received < b.received;
+            });
             recent_.erase(recent_.begin(), recent_.end() - GROUP_NOTIFICATION_LIMIT);
+        }
     }
 
     void GroupCorrelator::clear() { recent_.clear(); }

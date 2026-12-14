@@ -47,6 +47,8 @@ namespace tether::bluetooth {
         std::string subtitle;
         std::string body;
         int64_t received = 0;
+
+        bool operator==(const MessageNotification&) const = default;
     };
 
     enum class Correlation {

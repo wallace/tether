@@ -229,6 +229,38 @@ TEST(Groups, ExpiryKeepsOnlyTheNewestNotifications) {
     EXPECT_EQ(correlator.correlate("n3", 100, info), Correlation::Matched);
 }
 
+TEST(Groups, ObservingTheSameNotificationAgainKeepsOneCopy) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Alice", "Weekend Trip", "hello", 100));
+    correlator.observe(notification("Alice", "Weekend Trip", "hello", 100));
+    EXPECT_EQ(correlator.size(), 1u);
+    correlator.observe(notification("Alice", "Weekend Trip", "hello", 160));
+    EXPECT_EQ(correlator.size(), 2u);
+}
+
+TEST(Groups, TheLimitDropsTheOldestByWhenTheyWereDelivered) {
+    GroupCorrelator correlator;
+    for (size_t i = 0; i < GROUP_NOTIFICATION_LIMIT; ++i)
+        correlator.observe(notification("Alice", "Weekend Trip", "n" + std::to_string(i), 1000));
+    correlator.observe(notification("Alice", "Weekend Trip", "replayed", 500));
+    correlator.expire(1000);
+    ASSERT_EQ(correlator.size(), GROUP_NOTIFICATION_LIMIT);
+
+    GroupInfo info;
+    EXPECT_EQ(correlator.correlate("replayed", 500, info), Correlation::NoMatch);
+    EXPECT_EQ(correlator.correlate("n0", 1000, info), Correlation::Matched);
+}
+
+TEST(Groups, MatchesANotificationReplayedLongAfterItWasDelivered) {
+    GroupCorrelator correlator;
+    correlator.observe(notification("Matt", "Weekend Trip", "Wait, are you at Costco?", 1000));
+    correlator.expire(1000 + 45 * 60);
+
+    GroupInfo info;
+    ASSERT_EQ(correlator.correlate("Wait, are you at Costco?", 998, info, "Matt"), Correlation::Matched);
+    EXPECT_EQ(group_thread_key(info), "group:name:weekend-trip");
+}
+
 TEST(Groups, MatchesMessagesThatArriveLongAfterTheirNotification) {
     GroupCorrelator correlator;
     correlator.observe(notification("Alice", "Weekend Trip", "are you at Costco?", 1000));

@@ -158,10 +158,10 @@ namespace tether::bluetooth {
     void observe_message_notification(const std::string& sender,
                                       const std::string& subtitle,
                                       const std::string& body,
-                                      int64_t now) {
+                                      int64_t received) {
         std::lock_guard<std::mutex> lock(g_group_mutex);
-        g_correlator.observe({sender, subtitle, body, now});
-        g_correlator.expire(now);
+        g_correlator.observe({sender, subtitle, body, received});
+        g_correlator.expire(static_cast<int64_t>(std::time(nullptr)));
         debug::log(INFO,
                    "groups: Messages notification seen ({}), {} held for matching",
                    subtitle.empty() ? "no subtitle" : "with subtitle",
